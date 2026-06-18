@@ -8,7 +8,7 @@ The **Living Classroom** is a real-time, voice-first learning environment where 
 * **Information Flow:** User speaks into the microphone; the browser transcribes it locally using the **Web Speech API**. The transcript is sent via WebSockets to a FastAPI backend. The backend Turn-Taking Router manages "who holds the floor" and routes the text to **Groq (Llama-3)**. Groq generates the agent's response text, which is sent back to the browser. The browser uses **SpeechSynthesis** to speak the response aloud using distinct OS voices.
 * **AI Reasoning:** Happens concurrently on the backend via Groq. When a student finishes speaking, the Turn-Taking Router determines which agent should respond.
 * **Memory:** Ephemeral conversation state is held in-memory/Redis. Persistent state (Agent Trust and Comprehension) is synced to a PostgreSQL database.
-* **Orchestration:** Managed by a Central Cognitive Registry and Turn-Taking Router that prevent multiple agents from speaking simultaneously unless a simulated "interruption" is desired.
+* **Orchestration:** Managed by a Multi-Agent Learning Engine and Turn-Taking Router that prevent multiple agents from speaking simultaneously unless a simulated "interruption" is desired.
 
 ---
 
@@ -39,7 +39,7 @@ graph TD
     end
 
     subgraph Persistence [Data Layer]
-        CognitiveRegistry[Central Cognitive Registry]
+        CognitiveRegistry[Multi-Agent Learning Engine]
         DB[(PostgreSQL - Drizzle ORM)]
         Cache[(Redis - Upstash)]
     end
@@ -67,7 +67,7 @@ graph TD
 * **Purpose:** The "traffic cop" of the classroom.
 * **Responsibilities:** Receives transcribed text from the client. Analyzes conversational pauses. If the student stops speaking, determines which AI agent's prompt context requires a response and calls Groq.
 
-### Central Cognitive Registry
+### Multi-Agent Learning Engine
 * **Purpose:** State manager for agent minds.
 * **Responsibilities:** Calculates and updates $C_i$ (Comprehension) and $T_i$ (Trust) equations based on the Evaluator's real-time transcript analysis.
 
@@ -86,7 +86,7 @@ graph TD
 The MVP utilizes a **Heterogeneous Peer Network**.
 
 * **Student Agents (Soren, Maya, Leo):** Run on distinct system prompts defining their cognitive baseline and misconceptions. They respond to the human.
-* **Evaluator Agent:** Runs asynchronously on transcript chunks. Does not speak. Outputs JSON to the Cognitive Registry.
+* **Evaluator Agent:** Runs asynchronously on transcript chunks. Does not speak. Outputs JSON to the Multi-Agent Learning Engine.
 * **Coordination:** Agents do not speak directly to each other's LLM contexts; they all subscribe to the master transcript. The Turn-Taking router injects specific prompts (e.g., `[System: Maya, the human just spoke. Do you agree?]`) to trigger responses.
 * **Hallucination Mitigation:** Grounded by a shared "Truth Rubric" vector graph for the current topic. The Evaluator uses this rubric to measure deviation.
 
@@ -117,7 +117,7 @@ stateDiagram-v2
 
 * **Short-term (Working) Memory:** The current WebSocket session's rolling transcript (last 20-30 turns), held in Redis.
 * **Semantic/Knowledge Memory:** The curriculum Rubric, stored in pgvector.
-* **Personality State (Cognitive Registry):** Scalar values for Trust ($T_i$) and Comprehension ($C_i$), stored in standard Postgres columns. Updated every few turns.
+* **Personality State (Multi-Agent Learning Engine):** Scalar values for Trust ($T_i$) and Comprehension ($C_i$), stored in standard Postgres columns. Updated every few turns.
 
 ---
 
@@ -154,7 +154,7 @@ stateDiagram-v2
 3. **Turn Coordination:** FastAPI Router detects end of utterance. Evaluates which agent has the highest "impulse to speak".
 4. **Agent Generation:** Soren's context is sent to **Groq (Llama-3)**. 
 5. **Output:** Groq streams text -> FastAPI -> Client. Client uses `SpeechSynthesis` to speak it using Soren's unique OS voice.
-6. **Background Evaluation:** Evaluator processes the turn -> Updates Cognitive Registry -> DB.
+6. **Background Evaluation:** Evaluator processes the turn -> Updates Multi-Agent Learning Engine -> DB.
 
 ---
 
@@ -182,7 +182,7 @@ stateDiagram-v2
 
 * **100 Users:** Next.js Vercel serverless + single Supabase instance.
 * **1,000 Users:** Offload WebSocket management entirely to LiveKit Cloud. Edge functions for Turn-Taking logic.
-* **10,000 Users:** Dedicated Go/Rust WebSocket router for the Central Cognitive Registry to prevent DB bottlenecking on Trust/Comprehension updates. Transition from Redis to Kafka for transcript event streams.
+* **10,000 Users:** Dedicated Go/Rust WebSocket router for the Multi-Agent Learning Engine to prevent DB bottlenecking on Trust/Comprehension updates. Transition from Redis to Kafka for transcript event streams.
 
 ---
 

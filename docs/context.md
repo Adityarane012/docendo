@@ -34,7 +34,7 @@ When a user enters Docendo, they step into a virtual seminar room populated by p
                                |  
                                v  
 \+------------------------------+------------------------------+  
-|                 Central Cognitive Registry                  |  
+|                 Multi-Agent Learning Engine                  |  
 |   Tracks Comprehension ($C\_i$) & Trust ($T\_i$) States       |  
 \+------------------------------+------------------------------+  
                                |  
@@ -69,7 +69,7 @@ The system consists of three primary technical layers:
 
 1. **Voice-Native Multi-Agent WebRTC Pipeline:** Leverages a single WebRTC socket connection via the OpenAI Realtime API to deliver sub-300ms verbal interactions . This eliminates the robotic, high-latency loops of legacy speech-to-text, text-processing, and text-to-speech chains .  
 2. **Turn-Taking & Interruption Router:** A specialized, client-side coordinator that manages when each classmate speaks, detects human audio interruptions, and dynamically updates the classmate prompts in real-time to reflect the social flow of the room \`\`.  
-3. **Central Cognitive Registry & Database:** A persistent database (PostgreSQL with Drizzle ORM) tracking the cognitive parameters of each classmate. It monitors two primary metrics per agent:  
+3. **Multi-Agent Learning Engine & Database:** A persistent database (PostgreSQL with Drizzle ORM) tracking the cognitive parameters of each classmate. It monitors two primary metrics per agent:  
    * **Comprehension ($C\_i \\in $):** The agent's mastery level of the target concept. It updates dynamically based on the logical validity of the student's explanations:  
      ![][image1]  
      where $\\gamma \\in $ represents the agent's cognitive inertia, and ![][image2] is the semantic alignment of the student's explanation with the rubric.  
@@ -101,7 +101,7 @@ Docendo's features and engineering path map directly to the official **EdTech 3.
 ### **The 7-Day Engineering Roadmap**
 
 * **Days 1–2 (Multi-Agent Core & Audio Pipeline):** Initialize Next.js 15 App Router \[2\]. Build the WebRTC WebSocket voice pipeline using the OpenAI Realtime API . Configure the system prompts and behavioral traits for Soren, Maya, and Leo .  
-* **Days 3–4 (State Router, Cognitive Registry, & Memory):** Implement the Turn-Taking and Interruption Router . Write the state tracking engine for Trust ($T\_i$) and Comprehension ($C\_i$) metrics. Implement PostgreSQL/Drizzle persistent database storage to save agent memories across separate user sessions .  
+* **Days 3–4 (State Router, Multi-Agent Learning Engine, & Memory):** Implement the Turn-Taking and Interruption Router . Write the state tracking engine for Trust ($T\_i$) and Comprehension ($C\_i$) metrics. Implement PostgreSQL/Drizzle persistent database storage to save agent memories across separate user sessions .  
 * **Days 5–6 (Frontend UX & Spatial Audio Interface):** Design a minimalist virtual seminar room. Use React and Tailwind CSS to animate the three classmates \[2\]. Implement subtle, real-time visual indicator meters tracking each classmate's Comprehension, Confidence, and Trust levels.  
 * **Day 7 (Evaluator Agent & Polishing):** Build the background "Evaluator Agent" that silently grades the user's teaching performance. It produces a professional, standardized "Comprehension & Teaching Certificate" PDF summarizing the student's mastery of the subject matter for the human instructor \`\`.
 

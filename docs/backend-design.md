@@ -1,6 +1,6 @@
 # Docendo — Backend Implementation Design
 
-This document details the backend implementation for **Docendo** (formerly Project Agora). It transitions from high-level architecture to the concrete codebase structure, execution models, and runtime lifecycles.
+This document details the backend implementation for **Docendo** . It transitions from high-level architecture to the concrete codebase structure, execution models, and runtime lifecycles.
 
 The backend utilizes **Next.js (API Routes)** for frontend-adjacent endpoints, **FastAPI (Python)** for the AI and Realtime Orchestration layer, and **Supabase (PostgreSQL)** for the data layer.
 
@@ -27,7 +27,7 @@ core-engine/
 │   ├── domain/              # Business Logic & Service Layer
 │   │   ├── agent/           # Agent lifecycle and behavior logic
 │   │   ├── memory/          # Short-term and long-term memory processing
-│   │   └── session/         # Realtime classroom session management
+│   │   └── session/         # Living Classroom session management
 │   ├── infrastructure/      # External Integrations & Repositories
 │   │   ├── db/              # Supabase/PostgreSQL repository pattern implementations
 │   │   ├── llm/             # OpenAI / Anthropic client wrappers
@@ -81,7 +81,7 @@ graph TD
 - **Domain Services**: Orchestrates business logic (e.g., `start_classroom_session`). Invokes repositories and runtimes.
 - **Repository Layer**: The *only* layer allowed to execute SQL or call Supabase APIs. Abstracted via interfaces so the DB can be mocked during testing.
 - **Runtimes**: Specialized execution loops (e.g., maintaining the WebSocket to OpenAI Realtime API).
-- **Event Bus**: Redis Pub/Sub for decoupling components (e.g., Agent Runtime emits a `thought_generated` event, Memory Runtime listens and stores it).
+- **Event Bus**: Redis Pub/Sub for decoupling components (e.g., Docendo Agent Runtime emits a `thought_generated` event, Docendo Memory listens and stores it).
 
 ---
 
@@ -89,11 +89,11 @@ graph TD
 
 Runtimes are persistent or semi-persistent execution loops that handle the core "living" aspects of the platform.
 
-### Agent Runtime
+### Docendo Agent Runtime
 - **Role**: Manages the lifecycle of AI classmates (Socrates, Hypatia, etc.).
 - **Implementation**: Implemented as asynchronous tasks in FastAPI. Each active agent in a session has a lightweight actor/task that listens to the `EventBus` for new messages, determines if the agent should speak, and yields actions.
 
-### Memory Runtime
+### Docendo Memory
 - **Role**: Handles the transition of conversation data into vector embeddings and knowledge graphs.
 - **Implementation**: Subscribes to the `EventBus` asynchronously. When a session ends, or during quiet periods, it batches recent dialogue, calls the embedding API, and writes to `pgvector` via the Repository.
 
@@ -130,18 +130,18 @@ Runtimes are persistent or semi-persistent execution loops that handle the core 
 6. **Event Bus** simultaneously captures the text transcript and fires `transcript_updated` events.
 
 ### Agent Lifecycle
-1. **Initialization**: When a session starts, the **Agent Runtime** fetches the agent personas (prompts, base knowledge) from the DB.
+1. **Initialization**: When a session starts, the **Docendo Agent Runtime** fetches the agent personas (prompts, base knowledge) from the DB.
 2. **Observation**: Agents idle and "listen" to the `EventBus` for `transcript_updated` events.
 3. **Deliberation**: If an agent's internal logic dictates they should intervene (e.g., Socrates detects a logical fallacy), the runtime places a request into the LLM queue.
 4. **Action**: The LLM generates a response, which is sent to the Voice Runtime for TTS synthesis and broadcasted to the classroom.
 
 ### Memory Lifecycle
 1. **Short-Term (Working) Memory**: Handled entirely in-memory (Redis) during the active session. This maintains the immediate context window.
-2. **Consolidation**: Upon receiving a `session_ended` event, the **Memory Runtime** triggers a background job.
+2. **Consolidation**: Upon receiving a `session_ended` event, the **Docendo Memory** triggers a background job.
 3. **Long-Term Storage**: The background job chunks the transcript, generates embeddings, and stores them in Supabase `pgvector` linked to the user's profile and the specific concepts discussed.
 
 ### Event Lifecycle
-1. **Producer**: Any system (e.g., Agent Runtime) publishes to Redis: `redis.publish("classroom:123", event_payload)`.
+1. **Producer**: Any system (e.g., Docendo Agent Runtime) publishes to Redis: `redis.publish("classroom:123", event_payload)`.
 2. **Bus**: Redis acts as the high-throughput message broker.
 3. **Consumers**: Runtimes and Background Workers (listening on specific channels) consume the event, process it independently, and update the database if necessary.
 

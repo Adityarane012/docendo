@@ -71,7 +71,7 @@ This document converts the implementation plan into actionable GitHub Issues for
 
 ---
 
-## Epic 4: Agent Runtimes & Prompting
+## Epic 4: Docendo Agent Runtimes & Prompting
 **Feature 4.1: Socrates Agent Implementation**
 - **Task 4.1.1**: Write Base Prompt for Socrates.
   - *Priority*: P0 | *Hours*: 2 | *Tags*: `ai`

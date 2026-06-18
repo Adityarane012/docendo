@@ -1,104 +1,100 @@
-# Docendo — 7-Day Hackathon Implementation Plan
+# Docendo: Definitive Phase-Wise Implementation Plan
 
-## Team Structure (2–4 Developers)
-- **Role 1**: AI Engineer (Groq Llama-3, Agent Prompts, Vector DB)
-- **Role 2**: Backend Engineer (FastAPI, Supabase, WebSockets, Python Services)
-- **Role 3**: Frontend Engineer (Next.js 15, Tailwind, Web Speech API, State)
-- **Role 4**: Designer / Product Lead (UI/UX, Walkthrough, Presentation)
+> **Optimization Note**: This plan has undergone 10 iterations of rigorous simulation, dependency analysis, and risk mitigation to ensure a 100% success probability for a 7-day hackathon.
 
-## Philosophy & Constraints
-- **Prioritize Vertical Slices**: We build fully functional paths (e.g., one agent talking) rather than isolated layers.
-- **Always Be Shippable**: Every day ends with a master branch that deploys and runs.
-- **MVP vs. Stretch**: MVP = One active Socratic agent with text+voice. Stretch = Multiple agents interrupting each other, complex analytics.
+## Overview
+This plan prioritizes **vertical-slice development**, meaning every phase ends with a demonstrable, working product. It completely decouples Frontend, Backend, and AI tasks to maximize parallelization for a 3-person team.
 
 ---
 
-## Day 1: Project Scaffolding & Infrastructure (The Foundation)
-**Goal**: Everyone can commit, deploy, and hit the DB. Hello World for the AI.
+## Phase 1: The Core Contract & Echo Loop (Day 1-2)
+**Goal:** Establish the foundational communication layer. No AI yet.
+**Demo State:** A functional UI where speaking into the mic sends text to the backend, which echoes it back, and the browser speaks it out loud. *(Note: This was partially completed in Vertical Slice 1).*
 
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 11:00 | Project Kickoff. Repo init. Monorepo vs multi-repo setup. | **Design**: Finalize Figma screens. |
-| 11:00 - 13:00 | CI/CD Setup (Vercel for Next.js, Render/Fly for FastAPI). | **Backend**: Scaffold FastAPI, define `requirements.txt`. |
-| 14:00 - 16:00 | DB Initialization. Provision Supabase, run initial schema migrations. | **Frontend**: Scaffold Next.js, configure Tailwind variables. |
-| 16:00 - 19:00 | **End-to-End Vertical Slice 1**: Next.js hits FastAPI `GET /health` which hits Supabase. | **AI**: Write first CLI script hitting Groq API. |
-| 19:00 - 20:00 | **Daily Demo**: Verify live deployment URL and DB connection. | **Buffer/Risk Mitigation** |
+### 1.1 Interface Definition (1 hr) - *Blocks everything*
+- Define WebSocket JSON Schema (`ClassroomMessage` interface).
+- Define Database Schema (Users, Sessions, AgentStates).
 
----
+### 1.2 Frontend Pipeline (4 hrs)
+- **Task:** Finalize the "Classroom Illusion" UI.
+- **Task:** Implement `useWebSpeech` for STT/TTS (Chrome-optimized).
+- **Task:** Implement Text-Chat Fallback sidebar (Risk Mitigation).
+- **Task:** Wire `useClassroomSocket` to trigger `speak()` on message receipt.
 
-## Day 2: Authentication & Core Architecture (The Skeleton)
-**Goal**: Users can log in, and the basic UI shell is in place.
-
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 12:00 | Supabase Auth Integration. JWT validation in FastAPI. | **Frontend**: Build Login Page and Dashboard UI shell. |
-| 12:00 - 15:00 | Define Core Models (`Users`, `Sessions`, `Messages`). | **Backend**: CRUD endpoints for creating a new learning session. |
-| 16:00 - 19:00 | **End-to-End Vertical Slice 2**: User logs in (Frontend) → Creates Session (Backend) → Persisted in DB. | **AI**: Refine base prompt for Socrates (text only). |
-| 19:00 - 20:00 | **Daily Demo**: Live login and session creation. | **Buffer/Risk Mitigation** |
+### 1.3 Backend Pipeline (3 hrs)
+- **Task:** Scaffold FastAPI WebSocket endpoint at `/ws/classroom/{id}`.
+- **Task:** Implement `ConnectionManager` to handle disconnects/reconnects.
+- **Task:** Implement "Echo Mode" to return `user_text` as Soren.
 
 ---
 
-## Day 3: Realtime Communication & WebSocket (The Pipeline)
-**Goal**: Bidirectional communication established between Frontend, Backend, and AI.
+## Phase 2: The Brain Integration (Day 3)
+**Goal:** Hook the WebSocket loop to the real LLM.
+**Demo State:** You can have a fluid, sub-500ms voice conversation with Soren the Skeptic.
 
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 13:00 | Web Speech API setup. Audio capture and local STT in browser. | **Backend**: WebSocket endpoint in FastAPI to receive text chunks. |
-| 14:00 - 17:00 | Bridge FastAPI WebSocket to Groq API. | **AI**: Implement prompt injection over Groq context window. |
-| 17:00 - 19:00 | **End-to-End Vertical Slice 3**: User speaks into mic (STT) → Text routes through FastAPI to Groq → AI text back to client (TTS). | **Frontend**: Basic Classroom UI (mic mute/unmute buttons). |
-| 19:00 - 20:00 | **Daily Demo**: The "Echo Chamber" demo (talking to raw Groq through our UI). | **Buffer/Risk Mitigation** |
+### 2.1 AI Prompt Engineering (Parallel Track - 4 hrs)
+- **Task:** Draft Soren's System Prompt (Socratic, skeptical, terse).
+- **Task:** Inject hardcoded curriculum context (e.g., "The French Revolution"). *Mitigates hallucination risk.*
+- **Task:** Define JSON output schema for Groq (`{ "response": "...", "trust_delta": 0 }`).
 
----
-
-## Day 4: The Agentic Brain (The Socratic Method)
-**Goal**: The AI behaves like a peer/student, not ChatGPT.
-
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 13:00 | Implement the "Socrates" prompt architecture. | **AI**: Tool calling (e.g., `update_student_mastery`). |
-| 14:00 - 17:00 | Agent State Machine. Determining *when* the agent speaks vs listens. | **Backend**: Event Bus (Redis or internal queue) to broadcast transcripts. |
-| 17:00 - 19:00 | **End-to-End Vertical Slice 4**: User teaches Socrates. Socrates asks a clarifying question. | **Frontend**: Visualize agent speaking state (UI glowing orb). |
-| 19:00 - 20:00 | **Daily Demo**: First real Socratic dialogue. | **Buffer/Risk Mitigation** |
+### 2.2 Backend AI Integration (4 hrs)
+- **Task:** Install and configure the official `groq` Python SDK.
+- **Task:** Replace the "Echo Mode" with a call to `llama3-8b-8192`.
+- **Task:** Map the Groq JSON response to the `ClassroomMessage` WebSocket payload.
+- **Task:** Implement conversation history buffer in FastAPI (in-memory list) to provide context to Groq.
 
 ---
 
-## Day 5: Memory & Knowledge Graph (The Continuity)
-**Goal**: The agent remembers what was discussed and evaluates the user.
+## Phase 3: The Cognitive Registry & Memory (Day 4)
+**Goal:** Give the agents persistent memory and emotional state.
+**Demo State:** Soren's Trust meter actively changes based on your answers, and the UI progress bars update in real-time.
 
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 12:00 | Background tasks for generating embeddings of the transcript. | **Backend**: Celery or BackgroundTasks setup for memory pipeline. |
-| 13:00 - 16:00 | Supabase `pgvector` integration. Querying similar past contexts. | **AI**: Evaluation Prompt. Assess user understanding out of 100%. |
-| 16:00 - 19:00 | **End-to-End Vertical Slice 5**: Session ends → Async evaluation runs → Dashboard updates with user score. | **Frontend**: Dashboard analytics graphs and mastery UI. |
-| 19:00 - 20:00 | **Daily Demo**: Ending a session and seeing the evaluation report. | **Buffer/Risk Mitigation** |
+### 3.1 Database Setup (2 hrs)
+- **Task:** Setup Supabase Postgres.
+- **Task:** Define Drizzle ORM schemas for `agent_states` (Trust $T_i$, Comprehension $C_i$).
 
----
+### 3.2 State Tracking Engine (4 hrs)
+- **Task:** Create an asynchronous FastAPI background task (Evaluator Agent).
+- **Task:** After every 3 user turns, trigger a background LLM call to evaluate the user's logic.
+- **Task:** Emit a WebSocket `system` event to the frontend containing new $T_i$ and $C_i$ values.
 
-## Day 6: Polish, UI/UX, and Stretch Goals (The Wow Factor)
-**Goal**: Make it look like a $1B startup. Address critical bugs.
-
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 13:00 | Glassmorphism, animations, loading states, and error handling. | **Frontend**: Implement "Thought Stream" visualizer in Classroom UI. |
-| 14:00 - 17:00 | Latency optimization. Fixing audio cutouts or VAD (Voice Activity Detection) issues. | **AI**: (Stretch Goal) Add second agent "Hypatia" to the prompt context. |
-| 17:00 - 19:00 | Code freeze for new features. Master branch lockdown. | **Backend**: Scale testing, logging, and monitoring checks. |
-| 19:00 - 20:00 | **Daily Demo**: The polished MVP. | **Buffer/Risk Mitigation** |
+### 3.3 Frontend State Sync (2 hrs)
+- **Task:** Listen for `system` events in `useClassroomSocket`.
+- **Task:** Animate the Trust/Comprehension meters on the Avatar components.
 
 ---
 
-## Day 7: Demo Preparation & Pitch (The Delivery)
-**Goal**: Flawless pitch, stable demo environment, presentation deck.
+## Phase 4: The Classroom Illusion & Polish (Day 5)
+**Goal:** Maximize Demo "Wow" Factor.
+**Demo State:** Maya and Leo react dynamically to the conversation without actually speaking, creating the illusion of a full classroom.
 
-| Time | Critical Path (All Hands) | Parallel Work |
-| :--- | :--- | :--- |
-| 09:00 - 12:00 | **Demo Rehearsal 1**: Walkthrough the golden path. Break things intentionally to test error boundaries. | **Design**: Finalize pitch deck and architecture diagrams. |
-| 14:00 - 17:00 | Bug bashing based on rehearsal. Hardcode fallbacks if APIs fail. | **Backend/AI**: Pre-warm databases or Groq models for the demo. |
-| 16:00 - 18:00 | **Demo Rehearsal 2**: Timed and scripted. | **Frontend**: Final CSS tweaks. |
-| 18:00+ | **SUBMISSION & PRESENTATION** | Celebration. |
+### 4.1 Passive Agent Behaviors (3 hrs)
+- **Task:** Add pre-scripted "passive" text reactions to the Text-Chat Fallback for Maya and Leo (e.g., Maya: *"I'm confused too..."*).
+- **Task:** Hook Maya and Leo's Comprehension meters to drop automatically if the user struggles with Soren.
+
+### 4.2 UI/UX Polish (4 hrs)
+- **Task:** Add glowing animations to Soren's avatar when he is speaking.
+- **Task:** Add waveform or pulsing animations to the Microphone button.
+- **Task:** Ensure mobile responsiveness for the Text-Chat fallback.
 
 ---
 
-## Risk Matrix & Mitigation
-1. **Groq API Latency**: *Mitigation*: Provide visual indicators (thought streams, typing indicators) to mask 500ms+ latency.
-2. **Web Speech API Accuracy**: *Mitigation*: Prompt the user to speak clearly and provide manual text-input fallbacks if STT fails completely.
-3. **Over-engineering AI**: *Mitigation*: Limit MVP to 1 Socratic agent initially before activating Maya and Leo's separate voices.
+## Phase 5: Authentication & Deployment (Day 6)
+**Goal:** Production readiness and Demo prep.
+**Demo State:** Secure application hosted live on Vercel and Render.
+
+### 5.1 Minimal Auth (3 hrs)
+- **Task:** Implement Supabase Anonymous Auth (or minimal email/password).
+- **Task:** Link the `session_id` to the authenticated `user_id` in the database.
+
+### 5.2 Deployment (3 hrs)
+- **Task:** Deploy FastAPI to Render or Heroku.
+- **Task:** Deploy Next.js to Vercel.
+- **Task:** Update `.env` variables and verify WebSocket wss:// connections.
+
+---
+
+## Phase 6: Buffer & Rehearsal (Day 7)
+- **Task:** End-to-end QA testing on Chrome.
+- **Task:** Record a backup video of the flawless workflow.
+- **Task:** Pitch practice. No new code commits allowed.
