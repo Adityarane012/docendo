@@ -9,9 +9,18 @@ export interface ClassroomMessage {
   comprehension_delta?: number;
 }
 
-export function useClassroomSocket(sessionId: string) {
+export function useClassroomSocket(sessionId: string, email: string = 'student@docendo.edu') {
   const [messages, setMessages] = useState<ClassroomMessage[]>([]);
   const [isConnected, setIsConnected] = useState(false);
+  const [agentStates, setAgentStates] = useState<{
+    soren: { trust: number; comp: number };
+    leo: { trust: number; comp: number };
+    maya: { trust: number; comp: number };
+  }>({
+    soren: { trust: 60, comp: 85 },
+    leo: { trust: 40, comp: 30 },
+    maya: { trust: 80, comp: 50 }
+  });
   const socketRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -19,7 +28,7 @@ export function useClassroomSocket(sessionId: string) {
 
     // Use .env.local WS URL or fallback to localhost
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
-    const ws = new WebSocket(`${wsUrl}/ws/classroom/${sessionId}`);
+    const ws = new WebSocket(`${wsUrl}/ws/classroom/${sessionId}?email=${encodeURIComponent(email)}`);
 
     ws.onopen = () => {
       setIsConnected(true);
@@ -28,7 +37,24 @@ export function useClassroomSocket(sessionId: string) {
 
     ws.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data) as ClassroomMessage;
+        const data = JSON.parse(event.data) as ClassroomMessage & { trust_delta?: number; comprehension_delta?: number };
+        
+        // Handle cognitive state updates
+        if (data.type === 'system' && data.agent && (data.trust_delta !== undefined || data.comprehension_delta !== undefined)) {
+          const agentKey = data.agent.toLowerCase() as 'soren' | 'leo' | 'maya';
+          setAgentStates((prev) => {
+            const current = prev[agentKey];
+            if (!current) return prev;
+            return {
+              ...prev,
+              [agentKey]: {
+                trust: Math.max(0, Math.min(100, current.trust + (data.trust_delta || 0))),
+                comp: Math.max(0, Math.min(100, current.comp + (data.comprehension_delta || 0)))
+              }
+            };
+          });
+        }
+        
         setMessages((prev) => [...prev, data]);
       } catch (e) {
         console.error("Failed to parse WebSocket message:", e);
@@ -45,7 +71,7 @@ export function useClassroomSocket(sessionId: string) {
     return () => {
       ws.close();
     };
-  }, [sessionId]);
+  }, [sessionId, email]);
 
   const sendMessage = useCallback((text: string) => {
     if (socketRef.current && isConnected) {
@@ -67,6 +93,8 @@ export function useClassroomSocket(sessionId: string) {
   return {
     messages,
     isConnected,
-    sendMessage
+    sendMessage,
+    agentStates
   };
 }
+

@@ -2,6 +2,7 @@
 
 **Role:** Principal Backend Engineer & API Architect
 **Context:** The definitive communication contract for the Living Classroom platform.
+**Status:** ✅ MVP Implemented — all endpoints below are live in `apps/api/main.py`
 
 ---
 
@@ -9,9 +10,9 @@
 
 The Docendo communication layer is a hybrid architecture designed for extreme low-latency voice interactions layered over durable relational data.
 
-* **REST vs WebSocket:** REST is used exclusively for stateless CRUD operations (Authentication, fetching past Sessions, Classroom setup). WebSockets (via LiveKit and Supabase Realtime) are used for stateful, low-latency in-session communication (Agent speech events, Trust/Comprehension meter updates).
-* **Event-Driven AI:** Agents do not call each other's APIs synchronously. They use an event-driven "Blackboard" (Redis Pub/Sub). This decouples agent logic and prevents cascading timeouts.
-* **Idempotency:** All mutation endpoints (e.g., `POST /api/v1/sessions`) require idempotency keys to prevent duplicate session creation during network drops.
+* **REST vs WebSocket:** REST is used exclusively for stateless CRUD operations (session setup, classroom management, analytics). WebSockets are used for stateful, low-latency in-session communication (agent text responses, Trust/Comprehension meter updates).
+* **Text-Only Networking:** All audio processing happens client-side via the browser's Web Speech API. The FastAPI backend only processes text payloads — eliminating binary audio streaming overhead entirely.
+* **Graceful Degradation:** If Redis is unavailable, the app transparently falls back to SQL reads. If Groq is unavailable (missing key), the app falls back to "echo mode".
 
 ---
 
@@ -19,101 +20,165 @@ The Docendo communication layer is a hybrid architecture designed for extreme lo
 
 ```mermaid
 graph TD
-    Client[Next.js Client]
-    REST_API[Next.js API Routes]
-    LiveKit[LiveKit WebRTC Gateway]
-    Supa_Realtime[Supabase Realtime]
-    AI_Router[Edge Mutex Router]
-    Eval_Engine[Evaluator Agent]
-    Redis[(Redis Pub/Sub)]
-    DB[(Supabase PostgreSQL)]
+    Client[Next.js Client\nVercel]
+    REST_API[FastAPI REST Endpoints\n/api/v1/...]
+    WS_API[FastAPI WebSocket\n/ws/classroom/{session_id}]
+    Groq[Groq API\nllama-3.3-70b-versatile]
+    Redis[(Redis - Upstash\nWorking Memory)]
+    DB[(SQLite / Supabase PostgreSQL)]
 
-    Client -- REST (JSON) --> REST_API
-    REST_API -- SQL --> DB
-    Client -- WebRTC / Audio --> LiveKit
-    LiveKit -- Audio Stream --> AI_Router
-    AI_Router -- Pub/Sub --> Redis
-    AI_Router -- Audio/Events --> Client
-    Redis -- Async Events --> Eval_Engine
-    Eval_Engine -- SQL Update --> DB
-    DB -- Realtime Broadcast --> Supa_Realtime
-    Supa_Realtime -- JSON State Sync --> Client
+    Client -- REST JSON --> REST_API
+    Client -- WebSocket Text --> WS_API
+    REST_API -- SQLAlchemy --> DB
+    WS_API -- Groq inference --> Groq
+    WS_API -- transcript push/read --> Redis
+    WS_API -- SQL reads/writes --> DB
+    WS_API -- BackgroundTask --> Evaluator[Evaluator Agent\nllama-3.1-8b-instant]
+    Evaluator -- DB update --> DB
+    Evaluator -- WebSocket system event --> Client
 ```
 
 ---
 
 ## 3. Service Boundaries
 
-* **Classroom Service (REST):** Manages curriculum configuration and topics.
-* **Session Service (REST):** Orchestrates the lifecycle of a specific student instance.
-* **Realtime Gateway (WebRTC/WS):** LiveKit. Routes mic audio to the AI backend and TTS back to the client.
-* **Agent Orchestrator (WebSocket):** Custom Next.js Edge function acting as the Mutex "Turn Router."
-* **Evaluation Service (Async Worker):** Consumes chunks of the transcript to grade the human.
+* **REST Endpoints:** Session lifecycle, classroom management, analytics aggregation.
+* **WebSocket Gateway:** `/ws/classroom/{session_id}` — the main classroom voice socket, handles all real-time text routing to Groq and back.
+* **Background Evaluator:** Async task invoked every 3 human turns; grades transcript; updates DB; broadcasts state event.
+* **RAG Layer:** `loops/optimizer.py` — provides knowledge-grounded context from `concepts` table on every turn.
 
 ---
 
 ## 4. REST API Specification
 
-### Authentication (Handled by Supabase Auth)
-* `POST /api/v1/auth/login`
-* `POST /api/v1/auth/logout`
+Base URL: `http://localhost:8000` (dev) / `https://docendo-api.onrender.com` (prod)
+
+### Health Check
+```
+GET /health
+Response 200: {"status": "ok", "service": "Docendo API"}
+```
 
 ### Classrooms
+
 **Create Classroom**
-* **URL:** `/api/v1/classrooms`
-* **Method:** `POST`
-* **Auth:** Bearer Token (Teacher/Admin)
-* **Body:** `{"topic": "Recursion", "difficulty": 5, "allowed_agents": ["soren", "maya"]}`
-* **Response (201):** `{"id": "uuid", "topic": "Recursion"}`
+* `POST /api/v1/classrooms`
+* **Body:** `{"topic": "Recursion", "difficulty": "intermediate", "config": {}}`
+* **Response 201:** `{"id": "uuid", "topic": "Recursion", "difficulty": "intermediate", "config": {}}`
+
+**List Classrooms**
+* `GET /api/v1/classrooms`
+* **Response 200:** Array of classroom objects.
 
 ### Sessions
-**Start Session**
-* **URL:** `/api/v1/sessions`
-* **Method:** `POST`
-* **Auth:** Bearer Token (Student)
-* **Body:** `{"classroom_id": "uuid"}`
-* **Response (201):** `{"session_id": "uuid", "livekit_token": "eyJhbGci..."}`
-* **Purpose:** Initializes the database row and generates the secure WebRTC ticket.
+
+**Create Session**
+* `POST /api/v1/sessions`
+* **Body:** `{"classroom_id": "uuid", "email": "student@docendo.edu"}`
+* **Response 201:** `{"id": "uuid", "user_id": "uuid", "classroom_id": "uuid", "status": "active"}`
+* **Behaviour:** Resolves or creates the user by email. Seeds `agent_states` for Soren (Trust 60, Comp 85), Maya (Trust 80, Comp 50), Leo (Trust 40, Comp 30).
+
+**List Sessions**
+* `GET /api/v1/sessions?email={email}`
+* **Response 200:** Array of session objects, most-recent first.
+
+**Get Session State**
+* `GET /api/v1/sessions/{session_id}/state`
+* **Response 200:**
+```json
+{
+  "session_id": "uuid",
+  "status": "active",
+  "agent_states": [
+    {"agent_id": "soren", "current_trust_ti": 60.0, "current_comprehension_ci": 85.0},
+    {"agent_id": "maya",  "current_trust_ti": 80.0, "current_comprehension_ci": 50.0},
+    {"agent_id": "leo",   "current_trust_ti": 40.0, "current_comprehension_ci": 30.0}
+  ]
+}
+```
+* **Purpose:** Hydrate the UI meters before the WebSocket connects.
 
 ### Analytics
-**Retrieve Learning Gains**
-* **URL:** `/api/v1/analytics/users/{id}/gains`
-* **Method:** `GET`
-* **Response (200):** `{"mastery_score": 0.85, "misconceptions_cleared": 4}`
+
+**Get User Learning Gains**
+* `GET /api/v1/analytics/users/{user_id}/gains`
+* **Response 200:**
+```json
+{
+  "user_id": "uuid",
+  "mastery_score": 85.0,
+  "misconceptions_cleared": 4
+}
+```
+* **Computation:** `mastery_score` = average of Soren's `current_comprehension_ci` across all user sessions. `misconceptions_cleared` = count of evaluator events with positive `trust_delta`.
 
 ---
 
-## 5. WebSocket Specification (Supabase Realtime & Socket.io)
+## 5. WebSocket Specification
 
-### Client <- Server (State Sync)
-* **Event:** `agent_state_updated`
-* **Direction:** Server -> Client
-* **Payload:** `{"agent_id": "maya", "trust": 0.6, "comprehension": 0.4}`
-* **Trigger:** The background Evaluator Agent updates the PostgreSQL DB; Supabase Realtime broadcasts the row change.
+**Endpoint:** `ws://host/ws/classroom/{session_id}?email={email}`
 
-### Client -> Server (Intent)
-* **Event:** `client_interrupt`
-* **Direction:** Client -> Server
-* **Payload:** `{"timestamp": "2026-06-18T12:00:00Z"}`
-* **Trigger:** Client-side Voice Activity Detection (VAD) detects human speech while an agent is talking.
+### Client → Server (User Speech)
+```json
+{"content": "So I think gravity is just magnetism..."}
+```
+
+### Server → Client (Agent Response)
+```json
+{
+  "agent": "Soren",
+  "content": "That's an interesting claim. What specific evidence links gravitational attraction to magnetic poles?",
+  "type": "message",
+  "trust_delta": -2,
+  "comprehension_delta": 1
+}
+```
+
+### Server → Client (System / Evaluator State Update)
+```json
+{
+  "agent": "Soren",
+  "content": "Evaluator updated metrics: Trust (-3%), Comprehension (+5%), Frustration: 0.42, Patience: 0.65",
+  "type": "system",
+  "trust_delta": -3,
+  "comprehension_delta": 5,
+  "frustration": 0.42,
+  "patience": 0.65,
+  "assertiveness": 0.55
+}
+```
+* **Trigger:** Background evaluator fires every 3 human turns.
+* **UI action:** Update Trust/Comprehension progress bars and personality indicator.
+
+### Server → Client (Connection Confirmation)
+```json
+{
+  "agent": "System",
+  "content": "Connected to Docendo Session: {session_id}",
+  "type": "system"
+}
+```
 
 ---
 
 ## 6. Realtime Voice Protocol
 
-**Architecture:** WebRTC via LiveKit.
-* **Turn Taking:** The AI Mutex Router enforces strict half-duplex rules. If the human is speaking, the `MIC_LOCK` is `human`. 
-* **Interruptions:** When the human interrupts, LiveKit immediately fires a `track_muted` event to the AI stream, instantly halting TTS. The Router logs `<User Interrupted>` in the transcript context.
-* **AI Collisions:** AI agents *cannot* interrupt each other unless hardcoded (e.g., Soren explicitly yelling at Maya). The Mutex lock ensures only one agent receives a generation prompt at a time.
+**Architecture:** Web Speech API (client-side STT/TTS) + WebSockets (text transport).
+
+* **STT:** Browser `SpeechRecognition` API converts user microphone input to text entirely client-side. Zero server bandwidth for audio.
+* **TTS:** Browser `SpeechSynthesis` API speaks agent responses using distinct OS voices: one per agent (Soren, Maya, Leo).
+* **Turn Taking:** Half-duplex (walkie-talkie). While an agent is speaking (TTS active), the STT is paused. When the user speaks, TTS is halted.
+* **Interruptions:** Client-side VAD detects user speech → halts `SpeechSynthesis` → sends new text payload immediately.
 
 ---
 
 ## 7. Agent-to-Agent Communication
 
-**Decision:** Redis Pub/Sub (Blackboard Architecture).
-* *Why:* Direct agent-to-agent REST calls cause blocking delays. A Blackboard allows the Mutex Router to broadcast a single event, and all agents update their internal context simultaneously.
+**Decision for MVP:** No direct agent-to-agent communication. All agents subscribe to the same session transcript via the FastAPI WebSocket. Turn routing is deterministic (Soren always responds in MVP).
 
-**Message Schema (Blackboard):**
+**Future (Phase 2):** Redis Pub/Sub Blackboard. The Turn Router publishes a single `HumanSpeechCompleted` event; all agents update their internal urgency scores; the router grants the floor to the highest-urgency agent.
+
+**Message Schema (Future Blackboard):**
 ```json
 {
   "event_type": "HumanSpeechCompleted",
@@ -126,166 +191,174 @@ graph TD
 
 ## 8. AI Tool Calling
 
-Agents have extremely limited tool access to preserve latency.
-**Tool:** `QueryKnowledgeGraph`
+**MVP:** No LLM function calling. The LLM returns structured JSON via `response_format: {"type": "json_object"}` instead:
+```json
+{
+  "response": "That's a bold claim. What law of physics makes magnetism act at cosmic distances?",
+  "trust_delta": -2,
+  "comprehension_delta": 1
+}
+```
+
+**Future (Phase 2):** `QueryKnowledgeGraph` tool calling via Groq's function calling API.
 * **Input:** `{"concept": "Gravity"}`
 * **Output:** `{"definition": "Curvature of spacetime", "common_misconception": "Magnetism"}`
-* **Latency:** Must resolve in < 150ms. Evaluated against cached Upstash memory before hitting pgvector.
 
 ---
 
 ## 9. Authentication & Authorization
 
-* **Protocol:** JWT issued by Supabase Auth.
-* **RBAC:** 
-  * `student`: Can `POST /sessions` and `GET` their own transcripts.
-  * `teacher`: Can `POST /classrooms` and `GET` aggregated analytics.
-  * `service_role`: The backend Edge API uses this to bypass Row Level Security (RLS) when injecting AI evaluation scores.
+* **MVP:** Email-based user resolution. Users are resolved/created by email address when connecting to the WebSocket or creating a session. No JWT enforcement in MVP.
+* **Production (Phase 2):**
+  * JWT issued by Supabase Auth.
+  * `student` role: Can `POST /sessions` and `GET` their own sessions.
+  * `teacher` role: Can `POST /classrooms` and `GET` aggregated analytics.
+  * `service_role`: FastAPI backend uses this key (`SUPABASE_SERVICE_ROLE_KEY`) to bypass RLS when writing AI evaluation data.
 
 ---
 
 ## 10. Error Handling
 
-Standardized RFC 7807 Problem Details.
+Standardized RFC 7807 Problem Details for REST endpoints:
 ```json
 {
-  "type": "https://api.docendo.edu/errors/mutex-locked",
-  "title": "Agent Collision",
-  "status": 409,
-  "detail": "Cannot force Soren to speak; Maya currently holds the microphone lock.",
-  "instance": "/api/v1/agents/soren/speak"
+  "detail": "Classroom not found"
 }
 ```
-* **Recovery:** Client ignores 409s during voice chat and defers to the Router's state.
+FastAPI default 404/422 validation errors are used for MVP. Upgrading to RFC 7807 format is a Phase 2 hardening task.
+
+WebSocket error handling: If Groq returns an error, the backend falls back to "echo mode" (returns the user's own message as Soren's response) and logs the error to stdout.
 
 ---
 
-## 11. OpenAPI Specification (Sample snippet)
+## 11. WebSocket Message Type Reference
 
-```yaml
-openapi: 3.1.0
-info:
-  title: Docendo Living Classroom API
-  version: 1.0.0
-paths:
-  /sessions:
-    post:
-      summary: Start a new classroom session
-      responses:
-        '201':
-          description: Session created, returns LiveKit token
-```
+| `type` | Direction | Purpose |
+|---|---|---|
+| `message` | Server → Client | Agent text response after user input |
+| `system` | Server → Client | Evaluator state update (meters) or connection events |
 
 ---
 
 ## 12. Data Contracts (JSON Schema)
 
-**Evaluation Report Schema:**
+**Evaluation Report Schema (internal, from Groq):**
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
-    "c_delta": { "type": "number", "minimum": -1, "maximum": 1 },
-    "t_delta": { "type": "number", "minimum": -1, "maximum": 1 },
-    "human_logic_score": { "type": "integer", "minimum": 0, "maximum": 100 }
+    "trust_delta":         {"type": "integer", "minimum": -10, "maximum": 10},
+    "comprehension_delta": {"type": "integer", "minimum": -10, "maximum": 10},
+    "repetitiveness":      {"type": "integer", "enum": [0, 1, 2]},
+    "logic_errors":        {"type": "integer", "enum": [0, 1, 2]},
+    "vagueness":           {"type": "integer", "enum": [0, 1, 2]}
   },
-  "required": ["c_delta", "t_delta", "human_logic_score"]
+  "required": ["trust_delta", "comprehension_delta", "repetitiveness", "logic_errors", "vagueness"]
+}
+```
+
+**Agent Response Schema (WebSocket, from Groq):**
+```json
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "response":             {"type": "string"},
+    "trust_delta":          {"type": "integer", "minimum": -5, "maximum": 5},
+    "comprehension_delta":  {"type": "integer", "minimum": -5, "maximum": 5}
+  },
+  "required": ["response", "trust_delta", "comprehension_delta"]
 }
 ```
 
 ---
 
-## 13. Event Flow Diagram (Important Flows)
+## 13. Event Flow Diagram
 
-### Flow: Conversation & Memory Update
+### Flow: Conversation & State Update
 ```mermaid
 sequenceDiagram
-    participant H as Human
-    participant VAD as Client VAD
-    participant R as Mutex Router
-    participant M as Maya (LLM)
-    participant E as Evaluator
-    participant DB as Postgres
+    participant H as Human (Browser)
+    participant WS as FastAPI WebSocket
+    participant R as Redis
+    participant G as Groq API
+    participant E as Background Evaluator
+    participant DB as PostgreSQL/SQLite
 
-    H->>VAD: Speaks
-    VAD->>R: Audio Stream -> Silence Detected
-    R->>M: Mutex Lock Granted (Prompt: Respond to Human)
-    M-->>R: TTS Audio Stream
-    R-->>H: Audio Playback
-    R->>E: Send Turn Transcript (Async)
-    E->>DB: Calculate & Update Maya Comprehension (C_i)
-    DB-->>H: Realtime Sync (Meters Update visually)
+    H->>WS: {"content": "Gravity is..."}
+    WS->>R: RPUSH + LTRIM (20 turns)
+    WS->>DB: INSERT conversation_event (speech_human)
+    WS->>G: RAG context + Soren prompt + history
+    G-->>WS: {"response": "...", "trust_delta": -2}
+    WS-->>H: {"agent": "Soren", "content": "...", "type": "message"}
+    Note over WS: Every 3 human turns:
+    WS->>E: BackgroundTask.add_task(run_evaluator)
+    E->>G: Evaluate transcript (8b-instant)
+    G-->>E: {"trust_delta": -3, "frustration": 2...}
+    E->>DB: UPDATE agent_states (Soren)
+    E-->>H: {"type": "system", "trust_delta": -3, "frustration": 0.42...}
 ```
 
 ---
 
 ## 14. AI Request Lifecycle
 
-1. **Intent Parsing:** Router detects silence.
-2. **Context Retrieval:** Fetch last 10 lines from Redis.
-3. **Agent Orchestration:** Router calculates "urgency" for Soren, Maya, and Leo. Maya wins.
-4. **Reasoning & Generation:** Maya's LLM is invoked.
-5. **TTS Synthesis:** Streamed back to client.
-6. **Reflection:** Evaluator grades the human asynchronously.
+1. **Input:** User speech text arrives as WebSocket JSON payload.
+2. **Redis Push:** Turn appended to rolling 20-turn transcript.
+3. **Context Retrieval:** Redis transcript read (or SQL fallback) for Groq message history.
+4. **RAG:** `retrieve_rag_context()` fetches top-3 relevant concepts + prerequisites.
+5. **Personality Load:** Soren's `frustration`, `patience`, `assertiveness`, `trust`, `comprehension` loaded from DB.
+6. **Prompt Assembly:** System prompt + RAG section + Personality Directives assembled.
+7. **Groq Generation:** `llama-3.3-70b-versatile` returns structured JSON.
+8. **Response Dispatch:** Parsed and sent to client over WebSocket.
+9. **Background Evaluation:** Every 3 turns, evaluator grades quality and updates Emotion Engine.
 
 ---
 
-## 15. Realtime Synchronization
+## 15. Performance Expectations
 
-* **Optimistic Updates:** The client UI does *not* optimistically update Trust meters. It relies entirely on Supabase Realtime as the source of truth to prevent visual desync.
-* **Offline Handling:** If the WebRTC socket drops, the session pauses. Audio is not buffered locally to prevent cheating.
-
----
-
-## 16. Performance Expectations
-
-* **REST Latency:** < 50ms (Edge cached).
-* **Voice Latency (Glass-to-Glass):** < 500ms using OpenAI Realtime API.
-* **Agent Context Retrieval:** < 10ms (from Upstash Redis).
-* **10,000 Users Scalability:** LiveKit Cloud scales horizontally automatically. The main bottleneck will be OpenAI API rate limits and token quotas, requiring tiered API key rotations.
+* **REST Latency:** < 100ms (local Render.com instance).
+* **Voice Latency (Glass-to-Glass):** < 700ms using Groq (800 t/s) + Web Speech API local STT/TTS.
+* **Agent Context Retrieval:** < 5ms (from Upstash Redis).
+* **Evaluator Run Time:** ~1-2 seconds (background, non-blocking to voice flow).
 
 ---
 
-## 17. Security Mitigations
+## 16. Security Mitigations
 
-* **Prompt Injection:** Agents do not read raw user text as system commands. All user audio transcribed is firmly encapsulated in `role: "user"`.
-* **Token Theft:** LiveKit tokens are short-lived (1 hour) and cryptographically tied to the `session_id`.
-* **Rate Abuse:** Redis sliding-window rate limit on `/api/v1/sessions` to prevent users from spawning thousands of phantom classrooms.
-
----
-
-## 18. API Versioning Strategy
-
-All endpoints use URI versioning (`/api/v1/...`). 
-Breaking changes to AI structured outputs (e.g., changing how the Evaluator JSON returns data) will require a `v2` migration to prevent DB parser failures.
+* **Prompt Injection:** All user speech text is strictly passed as `role: "user"` in the Groq messages array. The system prompt is built server-side only, never from user input.
+* **API Key Security:** `GROQ_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are backend-only. Never exposed to the Next.js client bundle. Stored as environment variables, never committed to Git.
+* **CORS:** Restricted to specific frontend origin(s) in production via `ALLOWED_ORIGINS` env var.
 
 ---
 
-## 19. Testing Strategy
+## 17. API Versioning Strategy
 
-* **Hackathon Priority:** Integration testing the "Golden Path" (User joins -> Speaks -> Agent responds -> DB updates).
-* **Voice Testing:** Mocking LiveKit WebRTC streams using pre-recorded `.wav` files injected into the CI pipeline.
-* **AI Simulation:** Using a secondary "Phantom Student" LLM to talk to the Classroom autonomously for 100 turns to test for infinite loops or memory crashes.
+All REST endpoints use URI versioning (`/api/v1/...`). The WebSocket endpoint is unversioned in MVP. Breaking schema changes will require a `v2` migration.
 
 ---
 
-## 20. MVP vs Production
+## 18. Testing Strategy
 
-**Hackathon MVP:**
-* REST: `/sessions`, `/classrooms`
-* WebRTC: LiveKit Voice.
-* Async: Evaluator updating Supabase.
+* **Hackathon Priority:** Integration testing the "Golden Path" (User joins → Speaks → Soren responds → DB updates → UI meters change).
+* **Health Check:** `GET /health` confirms the service is running.
+* **FastAPI Docs:** Auto-generated Swagger UI at `http://localhost:8000/docs` allows manual endpoint testing.
+* **WebSocket Testing:** Use Postman WebSocket client or the in-app UI.
+* **DB State Inspection:** `apps/api/check_db_results.py` script for inspecting the fallback SQLite DB.
+
+---
+
+## 19. MVP vs Production
+
+**Hackathon MVP (Live):**
+* REST: `/health`, `/api/v1/classrooms` (GET, POST), `/api/v1/sessions` (GET, POST), `/api/v1/sessions/{id}/state`, `/api/v1/analytics/users/{id}/gains`
+* WebSocket: `/ws/classroom/{session_id}` — Soren as active agent.
+* Background: Evaluator fires every 3 human turns.
 
 **Cut for MVP:**
-* Neo4j Knowledge Graph API.
-* Complex Team Analytics `/api/v1/analytics/cohorts`.
-* A/B Testing APIs.
-
----
-
-## Final Recommendation
-
-This API specification creates a clean boundary between the **slow, durable world** (REST + PostgreSQL) and the **fast, ephemeral world** (WebRTC + Redis Blackboard). 
-
-By strictly segregating the Agent Mutex Router from the Background Evaluator, we ensure the voice conversation never blocks while waiting for complex grading logic to compute. This dual-track asynchronous architecture is the only way to achieve true "Living Classroom" immersion within a 7-day build cycle.
+* JWT/RLS authentication enforcement.
+* Maya and Leo as active speaking agents.
+* Neo4j Knowledge Graph.
+* Complex cohort analytics.
+* A/B testing APIs.

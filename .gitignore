@@ -1,5 +1,51 @@
+# Dependency Directories
 node_modules/
+/apps/web/node_modules/
+/apps/api/__pycache__/
 __pycache__/
+
+# Next.js Build Outputs
+.next/
+out/
+.open-next/
+
+# Python Virtual Environments & Packages
+.venv/
+venv/
+env/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+docendo_fallback.db
+/apps/api/docendo_fallback.db
+
+# Environment Files
 .env
 .env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
+
+# IDE and Editor Files
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# OS Metadata
 .DS_Store
+Thumbs.db
+
+# Vercel and Deployment
+.vercel/

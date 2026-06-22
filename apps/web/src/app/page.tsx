@@ -40,33 +40,19 @@ export default function LandingPage() {
           </Link>
           <div className="hidden md:flex gap-md font-geist text-sm font-semibold">
             <Link
-              aria-label="Classroom"
+              aria-label="Dashboard"
               className="text-on-surface-variant hover:text-on-surface transition-colors hover:opacity-80"
               href="/dashboard"
             >
-              Classroom
+              Dashboard
             </Link>
-            <Link
-              aria-label="Dialogue"
-              className="text-on-surface-variant hover:text-on-surface transition-colors hover:opacity-80"
-              href="/classroom"
-            >
-              Dialogue
-            </Link>
-            <Link
-              aria-label="AI Classmates"
-              className="text-on-surface-variant hover:text-on-surface transition-colors hover:opacity-80"
-              href="/classroom"
-            >
-              AI Classmates
-            </Link>
-            <Link
-              aria-label="Evolving Space"
-              className="text-on-surface-variant hover:text-on-surface transition-colors hover:opacity-80"
+            <a
+              aria-label="How It Works"
+              className="text-on-surface-variant hover:text-on-surface transition-colors hover:opacity-80 cursor-pointer"
               href="#pedagogy"
             >
-              Evolving Space
-            </Link>
+              How It Works
+            </a>
           </div>
           <div className="flex items-center gap-sm">
             <Link
@@ -78,7 +64,7 @@ export default function LandingPage() {
             </Link>
             <Link
               aria-label="Join Dialogue"
-              className="px-md py-sm rounded-full font-geist text-sm font-semibold bg-gradient-to-r from-primary to-secondary text-surface-container-lowest hover:opacity-90 transition-opacity"
+              className="px-md py-sm rounded-full font-geist text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
               href="/classroom"
             >
               Join Dialogue
@@ -120,7 +106,7 @@ export default function LandingPage() {
             </p>
             <Link
               aria-label="Join Docendo"
-              className="px-md py-sm rounded-full font-geist text-sm font-semibold bg-gradient-to-r from-primary to-secondary text-surface-container-lowest hover:opacity-90 transition-opacity inline-flex items-center gap-sm"
+              className="px-md py-sm rounded-full font-geist text-sm font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity inline-flex items-center gap-sm"
               href="/dashboard"
             >
               Join Docendo
@@ -161,7 +147,7 @@ export default function LandingPage() {
               <Link
                 aria-label="Explore the pedagogy"
                 className="inline-flex items-center gap-sm text-primary font-geist text-sm font-semibold hover:opacity-80 transition-opacity"
-                href="#pedagogy"
+                href="/dashboard"
               >
                 <svg
                   aria-hidden="true"
@@ -283,14 +269,14 @@ export default function LandingPage() {
             <Link
               aria-label="The Vision"
               className="text-on-surface-variant hover:text-on-surface transition-colors duration-200"
-              href="#"
+              href="/the-vision"
             >
               The Vision
             </Link>
             <Link
               aria-label="Research"
               className="text-on-surface-variant hover:text-on-surface transition-colors duration-200"
-              href="#"
+              href="/research"
             >
               Research
             </Link>

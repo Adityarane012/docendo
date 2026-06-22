@@ -8,6 +8,10 @@ export default function LoginPage() {
 
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
+    const emailInput = (e.target as HTMLFormElement).elements.namedItem("email") as HTMLInputElement;
+    if (emailInput && emailInput.value) {
+      localStorage.setItem("docendo_user_email", emailInput.value);
+    }
     router.push("/dashboard");
   };
 
@@ -84,7 +88,7 @@ export default function LoginPage() {
             {/* Primary Action */}
             <div className="pt-sm">
               <button
-                className="w-full bg-gradient-to-r from-primary to-secondary text-on-primary font-geist text-sm font-semibold rounded-full py-sm hover:opacity-90 transition-opacity duration-300 ease-in-out shadow-sm flex justify-center items-center gap-xs"
+                className="w-full bg-primary text-primary-foreground font-geist text-sm font-semibold rounded-full py-sm hover:opacity-90 transition-opacity duration-300 ease-in-out shadow-sm flex justify-center items-center gap-xs"
                 type="submit"
               >
                 Sign In

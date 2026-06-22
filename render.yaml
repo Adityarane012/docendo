@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: docendo-api
+    env: python
+    region: oregon
+    plan: free
+    buildCommand: pip install -r apps/api/requirements.txt
+    startCommand: cd apps/api && uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.12
+      # ── AI ──────────────────────────────────────────────────────────────────
+      - key: GROQ_API_KEY
+        sync: false
+      # ── Database ────────────────────────────────────────────────────────────
+      # Supabase PostgreSQL connection string (full URI format)
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # ── Redis / Upstash ─────────────────────────────────────────────────────
+      # Set to your Upstash URL: rediss://default:<password>@<endpoint>.upstash.io:6379
+      - key: REDIS_URL
+        sync: false
+      # ── CORS ────────────────────────────────────────────────────────────────
+      # Your Vercel frontend URL, e.g. https://docendo.vercel.app
+      - key: ALLOWED_ORIGINS
+        sync: false
